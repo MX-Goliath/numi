@@ -6,6 +6,8 @@ import { Toggle } from "./Toggle.jsx";
 
 const calc = new AppCalc((_method, { text }) => window.electronAPI.numiModelCalc(text));
 const emptyValues = [];
+const platform = window.electronAPI.platform;
+const usesCustomTitleBar = platform === "win32" || platform === "linux";
 
 function App() {
   const [text, setText] = useState(() => (localStorage.getItem("text") || "").replace(/\r\n?/g, "\n"));
@@ -54,10 +56,6 @@ function App() {
     }
   }, []);
 
-  const onMinimize = useCallback(() => window.electronAPI.windowControl("minimize"), []);
-
-  const onClose = useCallback(() => window.electronAPI.windowControl("close"), []);
-
   const onUpdateTap = useCallback(async () => {
     await window.electronAPI.installUpdate();
   }, []);
@@ -83,16 +81,33 @@ function App() {
 
   return (
     <div className="app">
-      <div className="titlebar" data-tauri-drag-region>
-        <div className="leftControls" />
-        <div className="title" data-tauri-drag-region>
-          &nbsp;
+      {usesCustomTitleBar && (
+        <div className="titlebar" role="group" aria-label="Window controls">
+          <button
+            type="button"
+            id="minimize"
+            className="control"
+            aria-label="Minimize window"
+            onClick={() => window.electronAPI.windowControl("minimize")}
+          />
+          {platform === "win32" && (
+            <button
+              type="button"
+              id="maximize"
+              className="control"
+              aria-label="Maximize or restore window"
+              onClick={() => window.electronAPI.windowControl("maximize")}
+            />
+          )}
+          <button
+            type="button"
+            id="close"
+            className="control"
+            aria-label="Close window"
+            onClick={() => window.electronAPI.windowControl("close")}
+          />
         </div>
-        <div className="rightControls">
-          <div id="minimize" className="control" onClick={onMinimize} />
-          <div id="close" className="control" onClick={onClose} />
-        </div>
-      </div>
+      )}
       <div className="editor_container">
         <MultiEditor
           key="editor"
