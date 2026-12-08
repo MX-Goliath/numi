@@ -1,60 +1,40 @@
 export class AppCalc {
-	debounceTimer = undefined;
-	calculateText = undefined;
-	precision = 2;
-
 	constructor(invoker) {
 		this.invoker = invoker;
 	}
 
-	calculate_debounced(text, callback) {
-		this.calculateText = text;
-		clearTimeout(this.debounceTimer);
-		this.debounceTimer = setTimeout(async () => {
-			let results = await this.calculate(text);
-			if (this.calculateText === text) {
-				callback(results);
-			}
-		}, this.debounceRecalcMs);
-	}
-
-	async calculate(text) {
+	async calculate(text, precision = 2) {
 		const lines = text.split("\n");
+		// Clipboard formatting can split a calculator token. Keep the original
+		// text in the editor and normalize only the copy sent to the engine.
+		const inputLines = lines.map((line) => line
+			.replace(/[\u00ad\u061c\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/g, "")
+			.replace(/[\u00a0\u2007\u202f]/g, " "));
 		const input = {
-			input: lines,
-			options: {
-				precision: this.precision,
-			},
+			input: inputLines,
+			options: { precision },
 		};
-		let invoke_result = {};
-		invoke_result = await this.invoker("calc_json", {
+		const response = await this.invoker("calc_json", {
 			text: JSON.stringify(input),
 		});
-		const result_obj = invoke_result ? JSON.parse(invoke_result) : { result: [] };
-		let result = [];
-		for (let i = 0; i < lines.length; i++) {
-			let value = "";
-			let html = "";
-			if (i < result_obj.result.length) {
-				value = result_obj.result[i].value;
-				html = formatArrayToHTMLString(result_obj.result[i].text);
-			}
-			const wave = calculateWaveLine(lines[i], this.precision);
-			if (wave) {
-				value = wave;
-				html = lines[i];
-			}
-			result.push({ value: value != "?" ? value : "", html: html });
+		const result = JSON.parse(response)?.result;
+		if (!Array.isArray(result) || result.length !== lines.length) {
+			throw new Error("The calculator returned an incomplete result");
 		}
-		return result;
-	}
 
-	async save(json) {
-		await this.invoker("save_state", { json: json || "" });
-	}
-
-	async load() {
-		return await this.invoker("get_state");
+		return lines.map((line, index) => {
+			const entry = result[index];
+			const wave = calculateWaveLine(inputLines[index], precision);
+			const value = wave ?? entry?.value;
+			const tokens = entry?.text;
+			const matchesSource = Array.isArray(tokens)
+				&& tokens.every((token) => typeof token?.string === "string")
+				&& tokens.map((token) => token.string).join("") === line;
+			return {
+				tokens: matchesSource ? tokens : undefined,
+				value: typeof value === "string" && value !== "?" ? value : "",
+			};
+		});
 	}
 }
 
@@ -63,7 +43,7 @@ export class AppCalc {
 // this exact-expression path is a small compatibility layer for the unpacked
 // Windows build and uses the same vacuum-wave formulas as the Rust converter.
 function calculateWaveLine(line, precision) {
-		const match = line.match(/^\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)\s+(.+?)\s+in\s+(.+?)\s*$/i);
+	const match = line.match(/^\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)\s+(.+?)\s+in\s+(.+?)\s*$/i);
 	if (!match) return undefined;
 	const number = Number(match[1]);
 	if (!Number.isFinite(number)) return undefined;
@@ -111,7 +91,7 @@ function calculateWaveLine(line, precision) {
 	} else {
 		return undefined;
 	}
-	return `${formatWaveNumber(result, precision)} ${unit}`;
+	if (Number.isFinite(result)) return `${formatWaveNumber(result, precision)} ${unit}`;
 }
 
 function waveUnit(value) {
@@ -146,18 +126,4 @@ function waveUnit(value) {
 function formatWaveNumber(number, precision) {
 	if (Math.abs(number - Math.round(number)) < 1e-10) return String(Math.round(number));
 	return number.toFixed(precision);
-}
-
-function formatArrayToHTMLString(arr) {
-	return arr
-		.map((item) => {
-			if (item.stype) {
-				return `<span class="sh_${item.stype.toLowerCase()}">${
-					item.string
-				}</span>`;
-			} else {
-				return item.string;
-			}
-		})
-		.join("");
 }

@@ -16,7 +16,7 @@ pub struct NumiModel {
   options: NumiModelOptions,
   callback: Arc<dyn Fn(NumiModelUpdate) + Send + Sync>,
   remote_rm: Arc<RemoteResourceManager>,
-  calc: Arc<Mutex<Option<Calc>>>,
+  calc: Arc<Mutex<Calc>>,
   state: Mutex<NumiModelState>,
 }
 
@@ -54,7 +54,9 @@ impl NumiModel {
       options,
       callback: Arc::new(callback),
       remote_rm: Arc::new(remote_rm),
-      calc: Arc::new(Mutex::new(None)),
+      calc: Arc::new(Mutex::new(Calc::with_config(&CalcConfig {
+        locale_path: None,
+      }))),
       state: Mutex::new(NumiModelState::default()),
     }
   }
@@ -78,14 +80,7 @@ impl NumiModel {
       .handle
       .clone()
       .spawn(async move {
-        // Build the English calculator before touching the network. The UI can
-        // calculate immediately, and rates/locales are refreshed in the same
-        // task when they are available.
-        let calc = Calc::with_config(&CalcConfig { locale_path: None });
-        {
-          let mut calc_guard = calc_mutex.lock().unwrap();
-          *calc_guard = Some(calc);
-        }
+        // The offline calculator is already usable while network data refreshes.
         callback(NumiModelUpdate::CalcInitialized);
 
         let mut calc_config = CalcConfig { locale_path: None };
@@ -129,7 +124,7 @@ impl NumiModel {
         }
 
         let mut calc_guard = calc_mutex.lock().unwrap();
-        *calc_guard = Some(calc);
+        *calc_guard = calc;
       })
       .await;
   }
@@ -142,10 +137,7 @@ impl NumiModel {
     let result = handle
       .spawn(async move {
         let guard = calc_mutex.lock().unwrap();
-        if let Some(ref calc) = *guard {
-          return calc.calculate_format(&str, &options.format_options);
-        }
-        None
+        guard.calculate_format(&str, &options.format_options)
       })
       .await;
     result.ok().flatten()
@@ -158,12 +150,9 @@ impl NumiModel {
     let result = handle
       .spawn(async move {
         let guard = calc_mutex.lock().unwrap();
-        if let Some(ref calc) = *guard {
-          return Some(calc.calc_json(&str));
-        }
-        None
+        guard.calc_json(&str)
       })
       .await;
-    result.ok().flatten()
+    result.ok()
   }
 }

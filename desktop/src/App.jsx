@@ -1,144 +1,57 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { MultiEditor } from "./MultiEditor.jsx";
 import "./App.css";
 import { AppCalc } from "./app_calc.js";
 import { Toggle } from "./Toggle.jsx";
 
-let invoke;
-
-if (true) {
-  async function real_invoker(method, params) {
-    if (method == "calc_json") {
-      let res = await window.electronAPI.numiModelCalc(params.text);
-      return res;
-    }
-  }
-  invoke = real_invoker;
-} else {
-  async function test_invoker(method, params) {
-    if (method == "calc_json") {
-      let input = JSON.parse(params.text);
-      let lines = input.input;
-      let result = [];
-      for (const el of lines) {
-        result.push({
-          value: el.length,
-        });
-      }
-      return JSON.stringify({ result: result });
-    }
-  }
-  invoke = test_invoker;
-
-  console.log("Test invoker");
-}
-
-const calc = new AppCalc(invoke);
+const calc = new AppCalc((_method, { text }) => window.electronAPI.numiModelCalc(text));
+const emptyValues = [];
 
 function App() {
-  const [text, setText] = useState("");
-  const [values, setValues] = useState([]);
+  const [text, setText] = useState(() => (localStorage.getItem("text") || "").replace(/\r\n?/g, "\n"));
+  const [calculation, setCalculation] = useState();
   const [version, setVersion] = useState("0.0");
-  // The native model creates its offline calculator before refreshing rates.
-  // Starting ready keeps the first expression from depending on an IPC event
-  // that may arrive before React has mounted.
-  const [engineReady, setEngineReady] = useState(true);
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [updateDisabled, setUpdateDisabled] = useState(false);
   const [hint, setHint] = useState(undefined);
   const [highPrecisionToggle, setHighPrecisionToggle] = useState(false);
-  const [windowPos, setWindowPos] = useState({
-    x: 0,
-    y: 0,
-  });
-  const [windowSize, setWindowSize] = useState({
-    width: 0,
-    height: 0,
-  });
-  const loadedRef = useRef(false);
-
-  const saveState = useCallback(async () => {
-    if (!loadedRef.current) {
-      return;
-    }
-    /*
-		let obj = {
-			text: text,
-			highPrecision: highPrecisionToggle,
-			window: {
-				position: position,
-				size: size,
-			},
-		};
-		const json = JSON.stringify(obj);
-		// console.log(`save json = ${json}`);
-		await calc.save(json);
-		*/
-  }, [text, highPrecisionToggle, windowPos, windowSize]);
+  const precision = highPrecisionToggle ? 7 : 2;
+  const currentCalculation = calculation?.text === text && calculation.precision === precision
+    ? calculation
+    : undefined;
+  const status = hint ?? currentCalculation?.error;
 
   useEffect(() => {
-    const init = async () => {
-      loadState();
-      versionUpdate();
-      const updateDownloadedHandler = (event, info) => {
-        setUpdateAvailable(true);
-      };
-      window.electronAPI.ipcRenderer.on("has-update", updateDownloadedHandler);
-
-      const onEngineStart = async (event, info) => {
-        console.log("Engine started");
-        setEngineReady(true);
-      };
-      window.electronAPI.ipcRenderer.on("on-engine-start", onEngineStart);
-
-      return () => {
-        window.electronAPI.ipcRenderer.removeListener(
-          "has-update",
-          updateDownloadedHandler,
-        );
-      };
+    window.electronAPI.getAppVersion().then(setVersion);
+    const updateDownloadedHandler = () => setUpdateAvailable(true);
+    window.electronAPI.ipcRenderer.on("has-update", updateDownloadedHandler);
+    return () => {
+      window.electronAPI.ipcRenderer.removeListener("has-update", updateDownloadedHandler);
     };
-    init();
   }, []);
 
   useEffect(() => {
-    async function check_env() {}
-    check_env();
-  }, []);
-
-  useEffect(() => {
-    calc.precision = highPrecisionToggle ? 7 : 2;
-  }, [highPrecisionToggle]);
-
-  const loadState = useCallback(async () => {
-    if (loadedRef.current) {
-      return;
-    }
-    const text = localStorage.getItem("text") || "";
-    setText(text);
-    loadedRef.current = true;
-  }, []);
-
-  useEffect(() => {
-    const recalcAndSave = async () => {
-      if (!engineReady) {
-        setValues([]);
-        return;
-      }
-      setValues(await calc.calculate(text));
-      await saveState();
-    };
-    recalcAndSave();
-  }, [text, highPrecisionToggle, saveState, engineReady]);
-
-  const versionUpdate = useCallback(async () => {
-    const version = await window.electronAPI.getAppVersion();
-    setVersion(version);
-  }, []);
+    let active = true;
+    calc.calculate(text, precision).then(
+      (values) => {
+        if (active) setCalculation({ text, precision, values });
+      },
+      (error) => {
+        if (!active) return;
+        console.error("Calculation failed", error);
+        setCalculation({ text, precision, error: "Calculation unavailable" });
+      },
+    );
+    return () => { active = false; };
+  }, [text, precision]);
 
   const onChangeHandler = useCallback((text) => {
-    localStorage.setItem("text", text);
     setText(text);
+    try {
+      localStorage.setItem("text", text);
+    } catch (error) {
+      console.error("Could not save calculator text", error);
+    }
   }, []);
 
   const onMinimize = useCallback(() => window.electronAPI.windowControl("minimize"), []);
@@ -184,7 +97,7 @@ function App() {
         <MultiEditor
           key="editor"
           text={text}
-          values={values}
+          values={currentCalculation?.values ?? emptyValues}
           onChange={onChangeHandler}
           onHint={onHint}
         />
@@ -199,8 +112,8 @@ function App() {
             Update available
           </div>
         )}
-        <div className={`hint ${hint !== undefined ? "" : "hidden"}`}>
-          {hint}
+        <div className={`hint ${status !== undefined ? "" : "hidden"}`} role="status">
+          {status}
         </div>
         <div className="precision">
           <Toggle

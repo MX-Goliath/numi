@@ -216,17 +216,25 @@ impl Calc {
 
   pub fn calculate<'a>(&self, str: &'a str) -> Element<'a> {
     debug!("Calculating: {}", str);
-    let el = Element::with_str(str);
-    let mut result = ElementList::with_element(el.clone());
     let context = EvalContext::new(&self.eval, self.data_context.clone());
-    if let Some(parse_result) = self.parser.evaluate(&result, &context) {
-      result = parse_result;
+    let result = self.evaluate_line(&context, str);
+    if result.has_error() {
+      return Element::new(Value::with_error(), AttrText::with_substr(str));
     }
-    debug!("Parsed element list: {:?}", &result);
-    if let Some(eval_result) = self.eval.evaluate(&result, &context) {
-      result = eval_result;
+    result
+      .first()
+      .cloned()
+      .unwrap_or_else(|| Element::with_str(str))
+  }
+
+  fn evaluate_line<'a>(&self, context: &EvalContext, str: &'a str) -> ElementList<'a> {
+    let input = ElementList::with_element(Element::with_str(str));
+    let parsed = self.parser.evaluate(&input, context).unwrap_or(input);
+    debug!("Parsed element list: {:?}", &parsed);
+    if parsed.has_error() {
+      return parsed;
     }
-    return result.first().unwrap_or(&el).clone();
+    self.eval.evaluate(&parsed, context).unwrap_or(parsed)
   }
 
   pub fn calc_json(&self, input_str: &str) -> String {
@@ -265,17 +273,19 @@ impl Calc {
     context: &EvalContext,
     str: &str,
   ) -> CalcResult {
-    let el = Element::with_str(str);
-    let mut result = ElementList::with_element(el.clone());
-    if let Some(parse_result) = self.parser.evaluate(&result, context) {
-      result = parse_result;
+    let result = self.evaluate_line(context, str);
+    if result.has_error() {
+      // Evaluation can stop before it has filled all the gaps between tokens.
+      // Return the source line intact instead of merging partial ranges.
+      return CalcResult {
+        value: None,
+        error: Some("Invalid calculation".to_string()),
+        text: Some(self.export_attr_text(&AttrText::with_substr(str))),
+      };
     }
-    // dbg!(&result);
-    if let Some(eval_result) = self.eval.evaluate(&result, context) {
-      result = eval_result;
-    }
-    let first_el = result.first().unwrap_or(&el).clone();
-    let format_res = self.formatter.format(&first_el.value, options);
+    let format_res = result
+      .first()
+      .and_then(|el| self.formatter.format(&el.value, options));
     let attr_text = result.attr_text().unwrap();
 
     CalcResult {
