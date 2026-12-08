@@ -9,93 +9,75 @@
 }
 
 .titlebar {
-	display: flex;
-	-webkit-app-region: drag;
 	box-sizing: border-box;
 	margin-top: 3px;
-	display: flex;
-	justify-content: space-between;
-	align-items: center;
-	text-align: center;
-	user-select: none;
-	cursor: default;
-}
-
-.platform-win32 .titlebar {
-	margin-top: 5px;
-}
-
-/* Windows and macOS keep their native window controls. Linux uses the
-   in-app controls below because the window is frameless there. */
-.platform-win32 .titlebar,
-.platform-darwin .titlebar {
-	display: none;
-}
-
-.titlebar .leftControls {
-	flex: 1;
-}
-
-.titlebar .title {
-	flex: 2;
-	font-family: "SF Pro Display", sans-serif;
-	font-size: 11px;
-	font-weight: 600;
-	color: #505054;
-}
-
-.titlebar .rightControls {
-	flex: 1;
-	align: right;
+	min-height: 24px;
+	padding-right: 6px;
 	display: flex;
 	justify-content: flex-end;
-	transition: background 0.2s linear;
-	margin-right: 6px;
-	-webkit-app-region: no-drag;
-}
-
-.titlebar .control:hover {
-	opacity: 1;
+	align-items: center;
+	user-select: none;
+	app-region: drag;
 }
 
 .titlebar .control {
-	width: 16px;
-	height: 16px;
-	background-size: cover;
+	display: grid;
+	place-items: center;
+	width: 19px;
+	height: 19px;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	background: transparent;
 	cursor: pointer;
-	margin: 3px;
-	opacity: 0.3;
-	display: none;
-	-webkit-app-region: no-drag;
+	app-region: no-drag;
 }
 
-.platform-win32 .titlebar .control {
-	display: block;
-}
-
-.platform-linux .titlebar .control {
-	display: block;
+.titlebar .control::before {
 	width: 13px;
 	height: 13px;
-	margin: 3px;
 	border-radius: 50%;
-	background: #77787d;
-	background-image: none;
-	opacity: 1;
+	content: var(--control-glyph);
+	background: var(--control-color);
+	color: transparent;
+	font: 700 11px/13px Arial, sans-serif;
+	text-align: center;
+	transition: background-color 0.12s ease;
 }
 
-.platform-linux .titlebar .control:hover { background: #a7a8ad; }
-.platform-linux .titlebar #minimize { background: #febc2e; }
-.platform-linux .titlebar #close { background: #ff5f57; }
-.platform-linux .titlebar #minimize:hover { background: #ffd15c; }
-.platform-linux .titlebar #close:hover { background: #ff817b; }
-
-#minimize {
-	background-image: url("/minimize.svg");
+.titlebar .control:hover::before,
+.titlebar .control:focus-visible::before {
+	background: var(--control-hover-color);
+	color: #212226;
 }
 
-#close {
-	background-image: url("/close.svg");
+.titlebar .control:focus-visible {
+	outline: 1px solid #c8c7c0;
+}
+
+.titlebar #minimize {
+	--control-glyph: "−";
+	--control-color: #febc2e;
+	--control-hover-color: #ffd15c;
+}
+
+.titlebar #maximize {
+	--control-glyph: "□";
+	--control-color: #28c840;
+	--control-hover-color: #64de74;
+}
+
+.titlebar #close {
+	--control-glyph: "×";
+	--control-color: #ff5f57;
+	--control-hover-color: #ff817b;
+}
+
+@media (forced-colors: active) {
+	.titlebar .control::before {
+		color: ButtonText;
+		border: 1px solid ButtonText;
+	}
 }
 
 .editor_container {
@@ -174,6 +156,7 @@
 	transition: opacity 0.25s linear;
 	/* Transition effect */
 	padding-bottom: 11px;
+	color: #a7a8ad;
 }
 
 .hidden {

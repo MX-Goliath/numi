@@ -1,7 +1,7 @@
 use super::Evaluator;
 use crate::{eval_context::DataContext, op::*, unit_converter::UnitConverter, Value};
 use rust_decimal_macros::dec;
-use std::{cell::RefCell, collections::HashSet, rc::Rc};
+use std::{cell::RefCell, rc::Rc};
 
 pub struct PercentEval {
   binary_op_eval: BinaryOpEvaluator<PercentBinaryOp>,
@@ -51,89 +51,47 @@ impl BinaryOp for PercentBinaryOp {
   ) -> Option<crate::Value> {
     let l_num = left.number()?;
     let r_num = right.number()?;
+    let hundred = dec!(100);
 
-    if op_id == "of" {
-      if let Some(l_unit) = left.unit() {
-        if l_unit == "%" {
-          return Some(right.clone().with_number(l_num / dec!(100) * r_num));
-        }
-      }
+    if matches!(op_id, "aspof" | "aspon" | "aspoff") {
+      let base = self
+        .converter
+        .borrow()
+        .convert(right, left, context)
+        .and_then(|value| value.number())
+        .unwrap_or(r_num);
+      let part = match op_id {
+        "aspon" => l_num.checked_sub(base),
+        "aspoff" => base.checked_sub(l_num),
+        _ => Some(l_num),
+      };
+      let number = part
+        .and_then(|n| n.checked_div(base))
+        .and_then(|n| n.checked_mul(hundred));
+      return Some(number.map_or_else(Value::with_error, |n| {
+        Value::default().with_number(n).with_unit("%")
+      }));
     }
 
-    if op_id == "on" {
-      if let Some(l_unit) = left.unit() {
-        if l_unit == "%" {
-          return Some(right.clone().with_number(r_num + l_num / dec!(100) * r_num));
-        }
-      }
+    if left.unit() != Some("%") {
+      return None;
     }
 
-    if op_id == "off" {
-      if let Some(l_unit) = left.unit() {
-        if l_unit == "%" {
-          return Some(right.clone().with_number(r_num - l_num / dec!(100) * r_num));
-        }
-      }
-    }
-
-    if op_id == "pofw" {
-      if let Some(l_unit) = left.unit() {
-        if l_unit == "%" {
-          return Some(right.clone().with_number(r_num / (l_num / dec!(100))));
-        }
-      }
-    }
-
-    if op_id == "ponw" {
-      if let Some(l_unit) = left.unit() {
-        if l_unit == "%" {
-          return Some(
-            right
-              .clone()
-              .with_number(r_num * dec!(100) / (l_num + dec!(100))),
-          );
-        }
-      }
-    }
-
-    if op_id == "poffw" {
-      if let Some(l_unit) = left.unit() {
-        if l_unit == "%" {
-          return Some(
-            right
-              .clone()
-              .with_number(r_num * dec!(100) / (dec!(100) - l_num)),
-          );
-        }
-      }
-    }
-
-    // some percentage ops require conversion
-    let ops_with_conv = HashSet::from(["aspof", "aspon", "aspoff"]);
-    if ops_with_conv.contains(op_id) {
-      let mut r_num_conv = r_num;
-      if let Some(conv_value) = self.converter.borrow().convert(right, left, context) {
-        if let Some(conv_num) = conv_value.number() {
-          r_num_conv = conv_num;
-        }
-      }
-
-      if op_id == "aspof" {
-        let res = l_num / r_num_conv * dec!(100);
-        return Some(Value::default().with_number(res).with_unit("%"));
-      }
-      if op_id == "aspon" {
-        let diff = l_num - r_num_conv;
-        let res = diff / r_num_conv * dec!(100);
-        return Some(Value::default().with_number(res).with_unit("%"));
-      }
-      if op_id == "aspoff" {
-        let diff = r_num_conv - l_num;
-        let res = diff / r_num_conv * dec!(100);
-        return Some(Value::default().with_number(res).with_unit("%"));
-      }
-    }
-    None
+    let ratio = l_num / hundred;
+    let number = match op_id {
+      "of" => ratio.checked_mul(r_num),
+      "on" => ratio.checked_mul(r_num).and_then(|n| r_num.checked_add(n)),
+      "off" => ratio.checked_mul(r_num).and_then(|n| r_num.checked_sub(n)),
+      "pofw" => r_num.checked_div(ratio),
+      "ponw" => r_num
+        .checked_mul(hundred)
+        .and_then(|n| n.checked_div(l_num.checked_add(hundred)?)),
+      "poffw" => r_num
+        .checked_mul(hundred)
+        .and_then(|n| n.checked_div(hundred.checked_sub(l_num)?)),
+      _ => return None,
+    };
+    Some(number.map_or_else(Value::with_error, |n| right.clone().with_number(n)))
   }
 }
 

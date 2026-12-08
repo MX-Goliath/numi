@@ -5,7 +5,6 @@
 	--font-weight: 500;
 	--line-height: 1.9;
 	--text-color: #c8c7c0;
-	--text-color-textarea: transparent;
 	--caret-color: #f5f5f5;
 	/* something weird with color selection without transparency */
 	--selection-background-color: #3b3b3aee;
@@ -26,7 +25,10 @@
 
 .editor,
 .highlights {
-	width: calc(100% - var(--result-width));
+	position: absolute;
+	inset: 0;
+	box-sizing: border-box;
+	width: 100%;
 	height: 100%;
 	font-size: var(--font-size);
 	font-weight: var(--font-weight);
@@ -34,6 +36,7 @@
 	line-height: var(--line-height);
 	white-space: break-spaces;
 	word-break: break-all;
+	tab-size: 4;
 	border: 0;
 	margin: 0;
 	padding: 0;
@@ -58,7 +61,7 @@
 }
 
 .editor {
-	color: var(--text-color-textarea);
+	color: transparent;
 	background-color: transparent;
 	caret-color: var(--caret-color);
 	resize: none;
@@ -76,17 +79,35 @@
 }
 
 .highlights {
-	position: absolute;
-	top: 0;
-	left: 0;
 	overflow: hidden;
 	pointer-events: none;
 	color: var(--text-color);
 }
 
+.composing .editor {
+	color: var(--text-color);
+}
+
+.composing .input {
+	visibility: hidden;
+}
+
+@media (forced-colors: active) {
+	.editor,
+	.composing .editor {
+		color: CanvasText;
+		caret-color: CanvasText;
+	}
+
+	.highlights .input {
+		visibility: hidden;
+	}
+}
+
 .line {
 	position: relative;
 	display: block;
+	min-height: 1lh;
 }
 
 .result {
@@ -109,12 +130,18 @@
 }
 
 .value {
-	/* This line prevent scrolling on the result area */
 	pointer-events: auto;
 	display: block;
+	box-sizing: border-box;
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
 	white-space: nowrap;
 	text-align: right;
+	font: inherit;
 	color: var(--result-color);
+	background: transparent;
+	border: 0;
 	cursor: pointer;
 	padding: var(--result-horiz-padding);
 	padding-top: var(--result-vert-padding);
@@ -125,12 +152,13 @@
 	user-select: none;
 }
 
-.value:hover {
+.value:hover,
+.value:focus-visible {
 	background: #3b3b3a;
 	transition: background 0.1s linear;
 }
 
-.value.pressed {
+.value:active {
 	transform: translate(1px, 1px);
 }
 

@@ -44,7 +44,11 @@ impl Func for CommonFns {
     }
 
     if fn_id == "ln" {
-      return Some(v1.clone().with_number(num.ln()));
+      return Some(
+        num
+          .checked_ln()
+          .map_or_else(crate::Value::with_error, |n| v1.clone().with_number(n)),
+      );
     }
 
     if fn_id == "round" {

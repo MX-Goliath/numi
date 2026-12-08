@@ -1,171 +1,102 @@
-import { useState, useRef, useEffect, useCallback, memo, useMemo } from "react";
+import { useState, useRef, useEffect, useLayoutEffect } from "react";
 import "./MultiEditor.css";
 
 export function MultiEditor({ text, values, onChange, onHint }) {
-	const [localText, setLocalText] = useState(text);
-	const [renderedLines, setRenderedLines] = useState([]);
-	const [separatorIsVisible, setSeparatorIsVisible] = useState(false);
 	const [componentWidth, setComponentWidth] = useState(0);
+	const [isComposing, setIsComposing] = useState(false);
 	const inputRef = useRef(null);
 	const highlightRef = useRef(null);
 	const componentRef = useRef(null);
+	const resultWidth = Math.min(Math.max(componentWidth * 0.35, 100), 300);
+	const showSeparator = values.some(({ value }) => (
+		value && (value.length >= 11 || (componentWidth > 0 && componentWidth < 430))
+	));
 
-	const minResultSizePx = 100;
-	const maxResultSizePx = 300;
-	const relativeResultSize = 0.35;
-	const separatorShownForResultLength = 11;
-
-	// Focust on the input
 	useEffect(() => {
 		inputRef.current.focus();
-	}, []);
-
-	// Resize results area based on component size
-	useEffect(() => {
-		const handleResize = (entries) => {
-			const { width } = entries[0].contentRect;
-			setComponentWidth(width);
-			const resultWidth = Math.min(
-				Math.max(width * relativeResultSize, minResultSizePx),
-				maxResultSizePx
-			);
-			componentRef.current.style.setProperty(
-				"--result-width",
-				`${resultWidth}px`
-			);
-		};
-		const resizeObserver = new ResizeObserver(handleResize);
-		if (componentRef.current) {
-			resizeObserver.observe(componentRef.current);
-		}
-		return () => resizeObserver.disconnect(); // Cleanup on component unmount
-	}, []);
-
-	useEffect(() => {
-		// Had to sync scroll after each render
-		// Manual sync on text change may not sync offset properly
-		// due to highlight area not being resized at the moment of sync
-		syncScroll();
-	});
-
-	useEffect(() => {
-		if (text !== localText) {
-			setLocalText(text);
-		}
-	}, [text]);
-
-	const lineHandler = useCallback((event) => {
-		if (event == "entered") {
-			onHint("Tap to copy");
-		}
-		if (event == "left") {
-			onHint(undefined);
-		}
-		if (event == "copied") {
-			onHint("Copied!");
-		}
-	}, []);
-
-	const onChangeHandler = useCallback((event) => {
-		let value = event.target.value;
-		setLocalText(value);
-		onChange(value);
-	});
-
-	const onScrollHandler = useCallback((event) => {
-		syncScroll();
-	});
-
-	const rendered_lines = useMemo(() => {
-		const text_lines = localText.split("\n");
-		let hasLenghtyResults = false;
-		const result = text_lines.map((text_line, index) => {
-			// Make sure to return the result of map
-			let line = text_line || " ";
-			let value = values.length > index ? values[index].value : "";
-			let html = values.length > index ? values[index].html : line;
-			html = html || " ";
-			if (value && value.length >= separatorShownForResultLength) {
-				hasLenghtyResults = true;
-			}
-			return (
-				<CalcLine key={index} text={html} value={value} handler={lineHandler} />
-			);
+		const resizeObserver = new ResizeObserver(([entry]) => {
+			setComponentWidth(entry.contentRect.width);
 		});
-		// Keep the divider out of roomy windows. When the answer column gets
-		// close to the editor, the subtle line makes the two columns readable.
-		const hasResults = values.some((item) => item.value);
-		setSeparatorIsVisible(hasLenghtyResults || (componentWidth > 0 && componentWidth < 430 && hasResults));
-		return result;
-	}, [localText, values, componentWidth]);
-
-	return (
-		<div className="multieditor" ref={componentRef}>
-			{separatorIsVisible && <div className="separator" />}
-			<pre ref={highlightRef} aria-hidden="true" className="highlights">
-				{rendered_lines}
-			</pre>
-			<textarea
-				ref={inputRef}
-				className="editor"
-				spellCheck="false"
-				onChange={onChangeHandler}
-				value={localText}
-				onScroll={onScrollHandler}
-			/>
-		</div>
-	);
+		resizeObserver.observe(componentRef.current);
+		return () => resizeObserver.disconnect();
+	}, []);
 
 	function syncScroll() {
 		highlightRef.current.scrollTop = inputRef.current.scrollTop;
 	}
 
-	function CalcLine({ text, value, handler }) {
-		const [isMouseDown, setMouseDown] = useState(false);
+	useLayoutEffect(syncScroll);
 
-		const onMouseDown = useCallback(() => {
-			setMouseDown(true);
-		});
+	return (
+		<div
+			className={isComposing ? "multieditor composing" : "multieditor"}
+			ref={componentRef}
+			style={{ "--result-width": `${resultWidth}px` }}
+		>
+			<textarea
+				ref={inputRef}
+				className="editor"
+				aria-label="Calculator input"
+				spellCheck={false}
+				value={text}
+				onChange={(event) => onChange(event.target.value)}
+				onScroll={syncScroll}
+				onCompositionStart={() => setIsComposing(true)}
+				onCompositionEnd={() => setIsComposing(false)}
+			/>
+			{showSeparator && <div className="separator" />}
+			<div ref={highlightRef} className="highlights">
+				{text.split("\n").map((line, index) => (
+					<CalcLine key={index} line={line} result={values[index]} onHint={onHint} />
+				))}
+			</div>
+		</div>
+	);
+}
 
-		const onMouseUp = useCallback(() => {
-			try {
-				navigator.clipboard.writeText(value);
-			} catch (error) {
-				console.error("Failed to copy: ", error);
-			}
-			setMouseDown(false);
-			handler("copied");
-		});
+const highlightClasses = {
+	Number: "sh_number",
+	Op: "sh_op",
+	Unit: "sh_unit",
+	Func: "sh_func",
+	Var: "sh_var",
+};
 
-		const onMouseEnter = useCallback(() => {
-			handler("entered");
-		});
+function CalcLine({ line, result, onHint }) {
+	const value = result?.value;
+	const tokens = result?.tokens;
 
-		const onMouseLeave = useCallback(() => {
-			setMouseDown(false);
-			handler("left");
-		});
+	async function copyResult() {
+		try {
+			await navigator.clipboard.writeText(value);
+			onHint("Copied!");
+		} catch (error) {
+			console.error("Failed to copy result", error);
+			onHint("Could not copy");
+		}
+	}
 
-		const valueClassNames = `value ${isMouseDown ? "pressed" : ""}`;
-
-		return (
-			<span className="line">
-				<span
-					className="input"
-					dangerouslySetInnerHTML={{ __html: text }}
-				></span>
+	return (
+		<div className="line">
+			<span className="input" aria-hidden="true">
+				{tokens ? tokens.map(({ string, stype }, index) => (
+					<span className={highlightClasses[stype]} key={index}>{string}</span>
+				)) : line}
+			</span>
+			{value && (
 				<span className="result">
-					<span
-						className={valueClassNames}
-						onMouseDown={onMouseDown}
-						onMouseUp={onMouseUp}
-						onMouseEnter={onMouseEnter}
-						onMouseLeave={onMouseLeave}
+					<button
+						type="button"
+						className="value"
+						title={value}
+						onClick={copyResult}
+						onMouseEnter={() => onHint("Click to copy")}
+						onMouseLeave={() => onHint(undefined)}
 					>
 						{value}
-					</span>
+					</button>
 				</span>
-			</span>
-		);
-	}
+			)}
+		</div>
+	);
 }

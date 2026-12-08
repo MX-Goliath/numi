@@ -6,8 +6,6 @@ use num_traits::ToPrimitive;
 use rust_decimal::MathematicalOps;
 use rust_decimal_macros::dec;
 use std::cell::RefCell;
-use std::collections::HashSet;
-use std::ops::Rem;
 use std::rc::Rc;
 
 #[derive(Default)]
@@ -47,71 +45,47 @@ impl BinaryOp for DecimalOp {
       }
     }
 
-    if op_id == "+" {
-      if let Some(unit) = right.unit() {
-        if unit == "%" {
-          r_num = l_num * r_num / dec!(100);
-        }
-      }
-      let result_value = result_value.with_number(l_num + r_num);
-      return Some(result_value);
-    }
-
-    if op_id == "-" {
-      if let Some(unit) = right.unit() {
-        if unit == "%" {
-          r_num = l_num * r_num / dec!(100);
-        }
-      }
-      let result_value = result_value.with_number(l_num - r_num);
-      return Some(result_value);
-    }
-
-    if op_id == "*" {
-      if let Some(unit) = right.unit() {
-        if unit == "%" {
-          r_num /= dec!(100);
-        }
-      }
-      let result_value = result_value.with_number(l_num * r_num);
-      return Some(result_value);
-    }
-
-    if op_id == "/" {
-      let result_value = result_value.with_number(l_num / r_num);
-      return Some(result_value);
-    }
-
-    if op_id == "exp" {
-      return Some(result_value.with_number(l_num.powd(r_num)));
-    }
-
-    if op_id == "mod" {
-      return Some(result_value.with_number(l_num.rem(r_num)));
-    }
-
-    let ops_with_int = HashSet::from(["and", "or", "xor", "rshift", "lshift"]);
-    if ops_with_int.contains(op_id) {
-      let l_int = l_num.to_isize()?;
-      let r_int = r_num.to_isize()?;
-      if op_id == "and" {
-        return Some(result_value.with_int(l_int & r_int));
-      }
-      if op_id == "or" {
-        return Some(result_value.with_int(l_int | r_int));
-      }
-      if op_id == "xor" {
-        return Some(result_value.with_int(l_int ^ r_int));
-      }
-      if op_id == "lshift" {
-        return Some(result_value.with_int(l_int << r_int));
-      }
-      if op_id == "rshift" {
-        return Some(result_value.with_int(l_int >> r_int));
+    if right.unit() == Some("%") {
+      if matches!(op_id, "+" | "-") {
+        let Some(scaled) = l_num
+          .checked_mul(r_num)
+          .and_then(|n| n.checked_div(dec!(100)))
+        else {
+          return Some(Value::with_error());
+        };
+        r_num = scaled;
+      } else if op_id == "*" {
+        r_num /= dec!(100);
       }
     }
 
-    None
+    let number = match op_id {
+      "+" => l_num.checked_add(r_num),
+      "-" => l_num.checked_sub(r_num),
+      "*" => l_num.checked_mul(r_num),
+      "/" => l_num.checked_div(r_num),
+      "exp" => l_num.checked_powd(r_num),
+      "mod" => l_num.checked_rem(r_num),
+      _ => {
+        let l_int = l_num.to_isize()?;
+        let r_int = r_num.to_isize()?;
+        let int = match op_id {
+          "and" => Some(l_int & r_int),
+          "or" => Some(l_int | r_int),
+          "xor" => Some(l_int ^ r_int),
+          "lshift" => u32::try_from(r_int)
+            .ok()
+            .and_then(|shift| l_int.checked_shl(shift)),
+          "rshift" => u32::try_from(r_int)
+            .ok()
+            .and_then(|shift| l_int.checked_shr(shift)),
+          _ => return None,
+        };
+        return Some(int.map_or_else(Value::with_error, |n| result_value.with_int(n)));
+      }
+    };
+
+    Some(number.map_or_else(Value::with_error, |n| result_value.with_number(n)))
   }
 }
 
